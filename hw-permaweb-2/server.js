@@ -7,7 +7,9 @@ import { fileURLToPath } from "url";
 import { configDotenv } from "dotenv";
 import fs from "fs";
 import cors from "cors";
-import { compressImage } from "./lib/utils.js";
+import { compressImage, extremeCompress } from "./lib/utils.js";
+import { uploadFileToArweave } from "./lib/uploadFileToBlockchain.js";
+
 configDotenv();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,22 +18,36 @@ const app = express();
 const upload = multer({ storage: multer.memoryStorage() });
 app.use(cors());
 app.use(express.json());
+
 // ✅ Appwrite Client Setup
 const client = new Client()
-  .setEndpoint("https://cloud.appwrite.io/v1") // Your Appwrite endpoint
-  .setProject(process.env.PROJECT_ID) // Your project ID
-  .setKey(process.env.API_SECRET); // API key with DB write perms
+  .setEndpoint("https://cloud.appwrite.io/v1")
+  .setProject(process.env.PROJECT_ID)
+  .setKey(process.env.API_SECRET);
 
 const FOLDER_ID = process.env.ARDIRVE_FOLDER_ID;
 
 const databases = new Databases(client);
-const databaseId = process.env.DATABASE_ID; // Your DB ID
-const collectionId = process.env.COLLECTION_ID; // Your Collection ID
+const databaseId = process.env.DATABASE_ID;
+const collectionId = process.env.COLLECTION_ID;
+
+// Add debugging to check environment variables
+console.log("Environment check:");
+console.log("FOLDER_ID:", FOLDER_ID);
+console.log("DATABASE_ID:", databaseId);
+console.log("COLLECTION_ID:", collectionId);
+console.log("PROJECT_ID:", process.env.PROJECT_ID);
 
 // ✅ Upload Route
 app.post("/upload", upload.single("file"), async (req, res) => {
-  console.log('Upload endpoint hit');
-  
+  console.log("Upload endpoint hit");
+
+  // Check if FOLDER_ID is available
+  if (!FOLDER_ID) {
+    console.error("FOLDER_ID is undefined! Check your .env file");
+    return res.status(500).json({ error: "Server configuration error: Missing FOLDER_ID" });
+  }
+
   if (!req.file) {
     console.log("No file uploaded");
     return res.status(400).json({ error: "No file uploaded" });
@@ -40,17 +56,12 @@ app.post("/upload", upload.single("file"), async (req, res) => {
   console.log("File details:", {
     originalname: req.file.originalname,
     mimetype: req.file.mimetype,
-    size: req.file.size
+    size: req.file.size,
   });
 
   const imageBuffer = req.file.buffer;
   const walletPath = path.join(__dirname, ".demo-arweave-wallet.json");
-  const userId = req.body.userId; // client sends userId in body
-
-  if (!userId) {
-    console.log("Missing userId");
-    return res.status(400).json({ error: "Missing userId" });
-  }
+ ; // Arbitrary userId for testing
 
   // Ensure uploads directory exists
   const uploadsDir = path.join(__dirname, "uploads");
@@ -70,82 +81,66 @@ app.post("/upload", upload.single("file"), async (req, res) => {
     // Write buffer to temporary file first
     fs.writeFileSync(tempFilePath, imageBuffer);
     console.log("Temporary file created:", tempFilePath);
-    
-    // Compress the image
+
+    let compressionKey = null;
+
+    // Compress the image with fallback to extreme compression
     try {
-      const compressedImage = await compressImage(
+      console.log("Attempting standard compression...");
+      const compressionResult = await compressImage(
         imageBuffer,
         tempFilePath,
-        80,
+        100,
         req.file.mimetype
       );
-      console.log("Image compressed:", compressedImage);
+
+      const { outputPath, compressionKey: key } = compressionResult;
+      compressionKey = key;
+      console.log("Compression successful with key:", compressionKey);
+
+      // Check if compression achieved target size
+      const compressedSize = fs.statSync(outputPath).size / 1024;
+      console.log(`Compression result: ${compressedSize.toFixed(2)} KB`);
+
+      if (compressedSize > 100) {
+        console.log(
+          "Standard compression didn't achieve target. Trying extreme compression..."
+        );
+        const extremeResult = await extremeCompress(
+          imageBuffer,
+          tempFilePath,
+          50
+        );
+
+        compressionKey = extremeResult.compressionKey;
+        const finalSize = fs.statSync(extremeResult.outputPath).size / 1024;
+        console.log(`Extreme compression result: ${finalSize.toFixed(2)} KB`);
+      }
     } catch (compressionError) {
-      console.warn("Image compression failed, using original:", compressionError.message);
-      // Continue with original file if compression fails
+      console.warn(
+        "Compression failed, using original:",
+        compressionError.message
+      );
+      // Set default compression key for original file
+      compressionKey = {
+        method: "none",
+        originalSizeKB: (imageBuffer.length / 1024).toFixed(2),
+        compressedSizeKB: (imageBuffer.length / 1024).toFixed(2),
+        compressionRatio: "0",
+      };
     }
-   
 
     console.log("Uploading to Arweave...");
-    exec(
-      `npx ardrive upload-file -l "${tempFilePath}" --content-type "${req.file.mimetype}" -w "${walletPath}" --turbo -F ${FOLDER_ID}`,
-      async (err, stdout, stderr) => {
-        // Clean up temporary file
-        try {
-          fs.unlinkSync(tempFilePath);
-        } catch (cleanupErr) {
-          console.warn("Could not delete temporary file:", cleanupErr);
-        }
-
-        console.log("STDOUT:", stdout);
-        console.log("STDERR:", stderr);
-        
-        if (err) {
-          console.error("Arweave Upload Error:", err);
-          return res.status(500).json({ error: "Upload failed" });
-        }
-
-        if (!stdout) {
-          return res.status(500).json({ error: "No output from ArDrive CLI" });
-        }
-
-        try {
-          // 🔑 Extract JSON block from mixed stdout
-          const jsonMatch = stdout.match(/\{[\s\S]*\}/);
-          if (!jsonMatch) {
-            throw new Error("No JSON found in CLI output");
-          }
-
-          const output = JSON.parse(jsonMatch[0]); // Parse only the JSON part
-          const txId = output.created.find((o) => o.type === "file").dataTxId;
-          const url = `https://arweave.net/${txId}`;
-          console.log("File uploaded to Arweave:", url);
-          await databases.createDocument(
-            databaseId,
-            collectionId,
-            ID.unique(),
-            {
-              userId,
-              url,
-              contentType: req.file.mimetype,
-              originalName: req.file.originalname,
-              size: req.file.size,
-              createdAt: new Date().toISOString(),
-              stdout,
-            }
-          );
-
-          res.json({
-            url,
-            originalName: req.file.originalname,
-            size: req.file.size,
-            contentType: req.file.mimetype,
-          });
-        } catch (e) {
-          console.error("Parsing Error:", e, "\nRaw STDOUT:", stdout);
-          res.status(500).json({ error: "Could not parse Arweave response" });
-        }
-      }
+    uploadFileToArweave(
+      tempFilePath,
+      walletPath,
+      req,
+      res,
+      databases,
+      compressionKey,
+      databaseId,
+      collectionId,
+      FOLDER_ID 
     );
   } catch (fileErr) {
     console.error("File write error:", fileErr);
@@ -154,12 +149,12 @@ app.post("/upload", upload.single("file"), async (req, res) => {
 });
 
 // Error handling
-process.on('uncaughtException', (error) => {
-  console.error('Uncaught Exception:', error);
+process.on("uncaughtException", (error) => {
+  console.error("Uncaught Exception:", error);
 });
 
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+process.on("unhandledRejection", (reason, promise) => {
+  console.error("Unhandled Rejection at:", promise, "reason:", reason);
 });
 
 app.listen(3000, () =>
