@@ -25,8 +25,8 @@ const client = new Client()
 const FOLDER_ID = process.env.ARDIRVE_FOLDER_ID;
 
 const databases = new Databases(client);
-const databaseId = "6784f57b0000a70f1b79"; // Your DB ID
-const collectionId = "68a9869c003093d7f2bd"; // Your Collection ID
+const databaseId = process.env.DATABASE_ID; // Your DB ID
+const collectionId = process.env.COLLECTION_ID; // Your Collection ID
 
 // ✅ Upload Route
 app.post("/upload", upload.single("file"), async (req, res) => {
