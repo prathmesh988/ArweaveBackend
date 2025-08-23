@@ -255,15 +255,6 @@ We welcome contributions! Here's how you can help:
 - 🔐 Security improvements
 - 📚 Documentation updates
 
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🙋‍♂️ Support & Community
-
-- **Issues**: [GitHub Issues](https://github.com/samosa-hu/multimedia/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/samosa-hu/multimedia/discussions)
-- **Updates**: Follow the repository for updates
 
 ## 🎯 Roadmap
 
@@ -303,3 +294,9 @@ MediaEx isn't just another media downloader - it's your gateway to the permanent
 ---
 
 **Ready to revolutionize how you store and access media? Install MediaEx today and join the decentralized future!** 🚀
+
+## DEMO screenshot of extension
+<img width="882" height="934" alt="image" src="https://github.com/user-attachments/assets/f67bc7a5-5a4e-4300-a054-6c7cd7dbe436" />
+
+- We couldn't let the extension public so we shared a screenshot for that
+- 
