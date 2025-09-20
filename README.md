@@ -142,16 +142,6 @@ HD Only: Shows only higher resolution versions
 - ✅ **Cryptographically secure** - Your files are immutable
 - ✅ **Global CDN** - Fast access from anywhere
 
-## 📊 Storage Economics
-
-| Storage Type | 1GB Cost | Duration | Reliability |
-|-------------|----------|----------|-------------|
-| Google Drive | $0.02/month | Until you stop paying | Centralized |
-| Dropbox | $0.05/month | Until you stop paying | Centralized |
-| **Arweave** | **~$5 once** | **Forever** | **Decentralized** |
-
-*Arweave costs are approximate and subject to network pricing*
-
 ## 🏗️ Technical Architecture
 
 ### **Extension Components**
